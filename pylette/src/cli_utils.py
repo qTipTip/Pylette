@@ -22,7 +22,7 @@ class RecentlyCompletedDisplay:
         # Truncate name if too long
         display_name = task_name
         if len(display_name) > self.max_name_width:
-            display_name = task_name[:-3] + "..."
+            display_name = task_name[: self.max_name_width - 3] + "..."
 
         self.items.append(
             {
