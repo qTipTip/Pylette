@@ -1,3 +1,5 @@
+import heapq
+
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from typing_extensions import override
@@ -139,14 +141,28 @@ class MedianCutExtractor(ColorExtractorBase):
 
         arr = self._reshape_array(arr=arr)
         valid_pixel_count = arr.shape[0]
-        boxes = [ColorBox(arr)]
-        while len(boxes) < palette_size:
-            # Only boxes with at least 2 pixels can be split; a 1-pixel box would
-            # produce an empty box. Stop once nothing is splittable (e.g. there
-            # are fewer distinct pixels than the requested palette size).
-            splittable = [i for i, box in enumerate(boxes) if box.pixel_count >= 2]
-            if not splittable:
+        root = ColorBox(arr)
+        # The path tuple is the box's position in the depth-first output
+        # order. It gives heap ties the same first-box-wins behavior as the
+        # original list scan while avoiding a full scan on every split.
+        heap = [(-root.size, (), root)]
+        finished: list[tuple[tuple[int, ...], ColorBox]] = []
+        box_count = 1
+        while box_count < palette_size and heap:
+            # Only boxes with at least 2 pixels can be split; retain
+            # one-pixel boxes in their output position.
+            while heap and heap[0][2].pixel_count < 2:
+                _, path, box = heapq.heappop(heap)
+                finished.append((path, box))
+            if not heap:
                 break
-            largest_box_idx = splittable[int(np.argmax([boxes[i].size for i in splittable]))]
-            boxes = boxes[:largest_box_idx] + boxes[largest_box_idx].split() + boxes[largest_box_idx + 1 :]
-        return [Color(tuple(map(int, box.average)), box.pixel_count / valid_pixel_count) for box in boxes]
+
+            _, path, box = heapq.heappop(heap)
+            left, right = box.split()
+            heapq.heappush(heap, (-left.size, path + (0,), left))
+            heapq.heappush(heap, (-right.size, path + (1,), right))
+            box_count += 1
+
+        boxes = finished + [(path, box) for _, path, box in heap]
+        boxes.sort(key=lambda item: item[0])
+        return [Color(tuple(map(int, box.average)), box.pixel_count / valid_pixel_count) for _, box in boxes]
